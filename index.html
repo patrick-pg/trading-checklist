@@ -1,0 +1,275 @@
+<!doctype html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1.0,user-scalable=no"/>
+<title>交易檢查清單</title>
+<style>
+@import url("https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;700;900&family=JetBrains+Mono:wght@400;700;800&display=swap");
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{
+--bg:#0a0a0a;--card:rgba(255,255,255,0.025);--bdr:rgba(255,255,255,0.06);
+--t1:#fff;--t2:#eee;--t3:#999;--t4:#666;
+--green:#4ade80;--greenBg:rgba(34,197,94,0.14);--greenBdr:rgba(34,197,94,0.45);
+--yellow:#facc15;--yellowBg:rgba(234,179,8,0.14);--yellowBdr:rgba(234,179,8,0.45);
+--red:#f87171;--redBg:rgba(239,68,68,0.14);--redBdr:rgba(239,68,68,0.45);
+--amber:#f59e0b;--amberBg:rgba(245,158,11,0.12);--amberBdr:rgba(245,158,11,0.45);
+--blue:#38bdf8;--blueBg:rgba(56,189,248,0.14);--blueBdr:rgba(56,189,248,0.45);
+--purple:#a78bfa;--purpleBg:rgba(167,139,250,0.14);--purpleBdr:rgba(167,139,250,0.45);
+--orange:#fb923c;--orangeBg:rgba(251,146,60,0.14);--orangeBdr:rgba(251,146,60,0.45);
+--cyan:#22d3ee;--cyanBg:rgba(34,211,238,0.14);--cyanBdr:rgba(34,211,238,0.45);
+--F:"Noto Sans TC",sans-serif;--M:"JetBrains Mono",monospace;
+}
+body{background:var(--bg);color:var(--t1);font-family:var(--F);min-height:100dvh;padding:0;-webkit-tap-highlight-color:transparent}
+button{font-family:var(--F);cursor:pointer;-webkit-appearance:none}
+input,textarea{font-family:var(--F);-webkit-appearance:none}
+textarea:focus,input:focus{border-color:rgba(245,158,11,0.5)!important}
+.container{max-width:480px;margin:0 auto;padding:0 12px 16px}
+@keyframes fadeIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
+.page{animation:fadeIn .25s ease}
+.global-tabs{position:sticky;top:0;z-index:100;background:rgba(10,10,10,0.92);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border-bottom:1px solid rgba(255,255,255,0.06);padding:12px 0 0}
+.global-tabs-inner{max-width:480px;margin:0 auto;padding:0 12px;display:flex;gap:0}
+.global-tab{flex:1;padding:10px 0 12px;border:none;background:none;font-size:14px;font-weight:700;color:var(--t4);position:relative;transition:color .2s;display:flex;align-items:center;justify-content:center;gap:6px}
+.global-tab.active{color:var(--t1)}
+.global-tab::after{content:"";position:absolute;bottom:0;left:20%;right:20%;height:2.5px;border-radius:2px;background:transparent;transition:background .2s}
+.global-tab.active.buy-tab::after{background:var(--amber)}
+.global-tab.active.sell-tab::after{background:var(--cyan)}
+.tab-icon{font-size:15px}
+.tab-badge{font-size:10px;font-weight:800;font-family:var(--M);padding:1px 5px;border-radius:8px;min-width:18px;text-align:center}
+.buy-badge{background:rgba(245,158,11,0.25);color:var(--amber)}
+.sell-badge{background:rgba(34,211,238,0.2);color:var(--cyan)}
+</style>
+</head>
+<body>
+<div class="global-tabs">
+<div class="global-tabs-inner">
+<button class="global-tab buy-tab active" id="tabBuy" onclick="switchMode('buy')"><span class="tab-icon">🛡️</span> 建倉檢查<span class="tab-badge buy-badge" id="buyBadge" style="display:none"></span></button>
+<button class="global-tab sell-tab" id="tabSell" onclick="switchMode('sell')"><span class="tab-icon">📤</span> 平倉檢查<span class="tab-badge sell-badge" id="sellBadge" style="display:none"></span></button>
+</div></div>
+<div id="app" class="container" style="padding-top:16px"></div>
+<script>
+const BUY_CORE=[{id:1,label:"個股比大盤強？",hint:"大市跌的時候有沒有企穩或逆勢？"},{id:2,label:"大市方向正確？",hint:"有沒有逆風交易？"},{id:3,label:"有催化劑？",hint:"財報、政策、產品、新聞——為什麼現在買？"},{id:4,label:"圖表與成交量支持？",hint:"EMA 排列？支撐位？有沒有倍量？"},{id:5,label:"有清晰止損與目標？",hint:"入場價、止損價、目標價各多少？"},{id:6,label:"預期持股多久？",hint:"想清楚持有時間，配合策略和倉位",type:"duration"}];
+const BUY_EXTRA=[{id:7,label:"在能力圈內？",hint:"這個行業／公司你熟不熟？"},{id:8,label:"有沒有重大風險？",hint:"財報期、監管、地緣政治、追高？"}];
+const BUY_ALL=[...BUY_CORE,...BUY_EXTRA];
+const SELL_CORE=[
+{id:1,label:"入場理由還成立嗎？",hint:"當初買入的催化劑/邏輯有沒有改變？",buyCtx:3,opts:[{key:"unchanged",label:"沒改變",signal:"safe"},{key:"changed",label:"改變了",signal:"danger"}]},
+{id:2,label:"到達目標價了嗎？",hint:"入場時設的目標價到了沒？",buyField:"target",opts:[{key:"notreached",label:"沒到達",signal:"safe"},{key:"reached",label:"到達",signal:"danger"}]},
+{id:3,label:"觸發止損了嗎？",hint:"價位有沒有穿過你預設的止損？",buyField:"stop",opts:[{key:"no",label:"沒有",signal:"safe"},{key:"yes",label:"觸發了",signal:"danger"}]},
+{id:4,label:"技術面轉弱了嗎？",hint:"EMA 排列轉差？跌穿關鍵支撐？量能萎縮？頭部形態？",opts:[{key:"healthy",label:"仍健康",signal:"safe"},{key:"weakening",label:"轉弱跡象",signal:"caution"},{key:"broken",label:"明確轉弱",signal:"danger"}]},
+{id:5,label:"個股比大盤弱嗎？",hint:"大市升它不跟，或者跌的時候跌得更多？",opts:[{key:"strong",label:"仍偏強",signal:"safe"},{key:"neutral",label:"持平",signal:"caution"},{key:"weak",label:"轉弱",signal:"danger"}]},
+{id:6,label:"有沒有更好的機會？",hint:"資金綁在這裡有沒有機會成本？換股去更強的 setup？",opts:[{key:"no_better",label:"沒有",signal:"safe"},{key:"maybe",label:"有考慮中",signal:"caution"},{key:"better",label:"有明確更好",signal:"danger"}]},
+{id:7,label:"倉位與情緒狀態？",hint:"你是理性分析還是因為恐懼/貪心做決定？",opts:[{key:"rational",label:"冷靜理性",signal:"safe"},{key:"unsure",label:"有點不確定",signal:"caution"},{key:"emotional",label:"情緒主導",signal:"danger"}]}];
+const SELL_EXTRA=[{id:8,label:"稅務與交易成本？",hint:"短期 vs 長期資本利得？洗倉規則？手續費影響？",opts:[{key:"minor",label:"影響不大",signal:"safe"},{key:"consider",label:"需要考慮",signal:"caution"}]},{id:9,label:"部分平倉可行嗎？",hint:"不一定要全出，可以先走一半鎖定利潤？",type:"partial"}];
+const SELL_ALL=[...SELL_CORE,...SELL_EXTRA];
+const SS={safe:{icon:"✅",bg:"var(--greenBg)",bdr:"var(--greenBdr)",c:"var(--green)"},caution:{icon:"🤔",bg:"var(--yellowBg)",bdr:"var(--yellowBdr)",c:"var(--yellow)"},danger:{icon:"❌",bg:"var(--redBg)",bdr:"var(--redBdr)",c:"var(--red)"}};
+const PO=[{key:"full_sell",label:"全部平倉",c:"var(--red)",bg:"var(--redBg)",bdr:"var(--redBdr)"},{key:"partial",label:"部分平倉",c:"var(--yellow)",bg:"var(--yellowBg)",bdr:"var(--yellowBdr)"},{key:"hold_all",label:"繼續持有",c:"var(--green)",bg:"var(--greenBg)",bdr:"var(--greenBdr)"}];
+const DURS=[{key:"short",label:"短線",sub:"數天",c:"var(--blue)",bg:"var(--blueBg)",bdr:"var(--blueBdr)"},{key:"mid",label:"中線",sub:"數週",c:"var(--purple)",bg:"var(--purpleBg)",bdr:"var(--purpleBdr)"},{key:"long",label:"長線",sub:"數月+",c:"var(--orange)",bg:"var(--orangeBg)",bdr:"var(--orangeBdr)"}];
+const BS={pass:{icon:"✅",label:"通過",bg:"var(--greenBg)",bdr:"var(--greenBdr)",c:"var(--green)"},warn:{icon:"🤔",label:"懷疑",bg:"var(--yellowBg)",bdr:"var(--yellowBdr)",c:"var(--yellow)"},fail:{icon:"❌",label:"不通過",bg:"var(--redBg)",bdr:"var(--redBdr)",c:"var(--red)"}};
+
+function gSig(it,k){if(!it.opts)return null;const o=it.opts.find(o=>o.key===k);return o?o.signal:null}
+function cntSig(sts){let d=0,c=0,s=0;SELL_CORE.forEach(it=>{const sg=gSig(it,sts[it.id]);if(sg==="danger")d++;else if(sg==="caution")c++;else if(sg==="safe")s++});return{danger:d,caution:c,safe:s}}
+function verdict(sts){const{danger:d,caution:c}=cntSig(sts);if(d>=4)return{icon:"🔴",text:"建議全部平倉",color:"var(--red)",grad:"linear-gradient(135deg,#ef4444,#dc2626)"};if(d>=2||(d>=1&&c>=2))return{icon:"🟡",text:"建議部分平倉 / 收緊止損",color:"var(--yellow)",grad:"linear-gradient(135deg,#f59e0b,#d97706)"};return{icon:"🟢",text:"建議繼續持有",color:"var(--green)",grad:"linear-gradient(135deg,#22c55e,#16a34a)"}}
+
+let mode="buy",ST={page:"history",records:[],ticker:"",dir:"long",sts:{},notes:{},entry:"",stop:"",target:"",currentPrice:"",viewRec:null,linkedBuy:null,editingRec:null};
+const SK="trade-records-v3";
+function ldAll(){try{return JSON.parse(localStorage.getItem(SK)||"[]")}catch{return[]}}
+function svAll(r){localStorage.setItem(SK,JSON.stringify(r))}
+(function(){if(localStorage.getItem(SK))return;const b=JSON.parse(localStorage.getItem("trade-records")||"[]"),s=JSON.parse(localStorage.getItem("sell-records")||"[]"),a=[];b.forEach(r=>{r.mode="buy";r.positionStatus="open";a.push(r)});s.forEach(r=>{r.mode=r.mode||"sell";a.push(r)});if(a.length)svAll(a)})();
+function byM(m){return ldAll().filter(r=>r.mode===m)}
+function openBuys(){return ldAll().filter(r=>r.mode==="buy"&&r.positionStatus==="open")}
+function getIt(){return mode==="buy"?{core:BUY_CORE,extra:BUY_EXTRA,all:BUY_ALL}:{core:SELL_CORE,extra:SELL_EXTRA,all:SELL_ALL}}
+function coreN(){return mode==="buy"?6:7}
+function isDone(id,sts,items){const v=sts[id];if(!v||v==="none")return false;const it=items.find(i=>i.id===id);if(it?.type==="duration")return DURS.some(d=>d.key===v);if(it?.type==="partial")return PO.some(p=>p.key===v);if(it?.opts)return it.opts.some(o=>o.key===v);return true}
+function isCP(id,sts,items){const v=sts[id];const it=items.find(i=>i.id===id);if(it?.type==="duration")return DURS.some(d=>d.key===v);if(mode==="buy")return v==="pass";return gSig(it,v)==="safe"}
+
+const $=document.getElementById.bind(document);
+const h=(tag,attrs,...kids)=>{const el=document.createElement(tag);if(attrs)Object.entries(attrs).forEach(([k,v])=>{if(k==="style"&&typeof v==="object")Object.assign(el.style,v);else if(k.startsWith("on"))el.addEventListener(k.slice(2).toLowerCase(),v);else el.setAttribute(k,v)});kids.flat().forEach(c=>{if(c!=null)el.append(typeof c==="string"?document.createTextNode(c):c)});return el};
+
+function badges(){const a=ldAll();const op=a.filter(r=>r.mode==="buy"&&r.positionStatus==="open").length;const sl=a.filter(r=>r.mode==="sell").length;const bb=$("buyBadge"),sb=$("sellBadge");bb.style.display=op>0?"":"none";bb.textContent=op;sb.style.display=sl>0?"":"none";sb.textContent=sl}
+function switchMode(m){mode=m;$("tabBuy").classList.toggle("active",m==="buy");$("tabSell").classList.toggle("active",m==="sell");ST={page:"history",records:[],ticker:"",dir:"long",sts:{},notes:{},entry:"",stop:"",target:"",currentPrice:"",viewRec:null,linkedBuy:null,editingRec:null};ST.records=byM(m);render()}
+function render(){const app=$("app");app.innerHTML="";const p={history:renderHistory,start:renderStart,check:renderCheck,result:renderResult}[ST.page]?.()||h("div");p.classList.add("page");app.append(p);badges()}
+
+// ═══ SELL TAB: open positions + history ═══
+function renderSellHistory(){
+const wrap=h("div");const opens=openBuys().sort((a,b)=>new Date(b.date)-new Date(a.date));const sells=ST.records;
+wrap.append(h("div",{style:{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:"10px"}},h("h2",{style:{margin:"0",fontSize:"16px",fontWeight:"700"}},"📈 開倉中的持倉"),h("span",{style:{fontSize:"12px",color:"var(--cyan)",fontWeight:"700",fontFamily:"var(--M)"}},`${opens.length} 個`)));
+if(!opens.length){wrap.append(h("div",{style:{textAlign:"center",padding:"24px 16px",background:"rgba(255,255,255,0.02)",borderRadius:"10px",border:"1px solid rgba(255,255,255,0.05)",marginBottom:"20px"}},h("p",{style:{color:"#666",fontSize:"12px",margin:"0"}},"沒有開倉中的持倉，先到「建倉檢查」建立")))}
+else{opens.forEach(r=>{const days=Math.floor((Date.now()-new Date(r.date).getTime())/864e5);const dur=DURS.find(d=>d.key===r.statuses?.[6]);
+const btn=h("button",{style:{width:"100%",padding:"12px 14px",borderRadius:"10px",marginBottom:"6px",background:"rgba(34,211,238,0.04)",border:"1px solid rgba(34,211,238,0.12)",display:"flex",alignItems:"center",gap:"10px",textAlign:"left",transition:"all .15s"}},
+  h("div",{style:{width:"36px",height:"36px",borderRadius:"8px",background:r.direction==="long"?"rgba(34,197,94,0.1)":"rgba(239,68,68,0.1)",display:"flex",alignItems:"center",justifyContent:"center",fontSize:"16px",flexShrink:"0"}},r.direction==="long"?"📈":"📉"),
+  h("div",{style:{flex:"1",minWidth:"0"}},
+    h("div",{style:{display:"flex",alignItems:"center",gap:"6px"}},h("span",{style:{fontSize:"15px",fontWeight:"700",color:"var(--t1)",fontFamily:"var(--M)"}},r.ticker),h("span",{style:{fontSize:"9px",padding:"1px 5px",borderRadius:"3px",fontWeight:"700",background:r.direction==="long"?"rgba(34,197,94,0.18)":"rgba(239,68,68,0.18)",color:r.direction==="long"?"var(--green)":"var(--red)"}},r.direction==="long"?"LONG":"SHORT")),
+    h("div",{style:{fontSize:"10px",color:"#777",marginTop:"2px",display:"flex",gap:"8px",fontFamily:"var(--M)"}},r.entry?h("span",null,`入場 ${r.entry}`):null,r.target?h("span",{style:{color:"rgba(74,222,128,0.6)"}},`目標 ${r.target}`):null,h("span",{style:{color:"#555"}},`${days}天`))),
+  h("div",{style:{fontSize:"12px",fontWeight:"700",color:"var(--cyan)",padding:"6px 10px",borderRadius:"7px",background:"rgba(34,211,238,0.08)",border:"1px solid rgba(34,211,238,0.2)",whiteSpace:"nowrap"}},"檢查 →"));
+btn.addEventListener("click",()=>{ST.editingRec=null;ST.linkedBuy=r;ST.ticker=r.ticker;ST.dir=r.direction;ST.entry=r.entry||"";ST.stop=r.stop||"";ST.target=r.target||"";ST.currentPrice="";ST.sts={};ST.notes={};ST.page="check";render()});
+wrap.append(btn)})}
+const mb=h("button",{style:{width:"100%",padding:"8px",borderRadius:"8px",border:"1px dashed rgba(255,255,255,0.08)",background:"none",color:"#666",fontSize:"11px",marginBottom:"20px"}},"＋ 手動輸入（無建倉紀錄）");
+mb.addEventListener("click",()=>{ST.linkedBuy=null;ST.ticker="";ST.dir="long";ST.entry="";ST.currentPrice="";ST.sts={};ST.notes={};ST.page="start";render()});wrap.append(mb);
+if(sells.length){wrap.append(h("div",{style:{height:"1px",background:"rgba(255,255,255,0.05)",margin:"4px 0 14px"}}));
+wrap.append(h("div",{style:{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:"10px"}},h("h2",{style:{margin:"0",fontSize:"16px",fontWeight:"700"}},"📤 平倉紀錄"),h("span",{style:{fontSize:"12px",color:"var(--t3)",fontFamily:"var(--M)"}},`${sells.length} 筆`)));
+[...sells].sort((a,b)=>new Date(b.date)-new Date(a.date)).forEach(r=>{const v=verdict(r.statuses);let sI,sT,sC;if(v.icon==="🔴"){sI="🔴";sT="平倉";sC="var(--red)"}else if(v.icon==="🟡"){sI="🟡";sT="減倉";sC="var(--yellow)"}else{sI="🟢";sT="持有";sC="var(--green)"}
+const btn=h("button",{style:{width:"100%",padding:"10px 14px",borderRadius:"10px",marginBottom:"5px",background:"rgba(255,255,255,0.035)",border:"1px solid rgba(255,255,255,0.07)",display:"flex",alignItems:"center",gap:"10px",textAlign:"left"}},h("span",{style:{fontSize:"18px"}},sI),h("div",{style:{flex:"1",minWidth:"0"}},h("div",{style:{display:"flex",alignItems:"center",gap:"5px"}},h("span",{style:{fontSize:"14px",fontWeight:"600",color:"var(--t1)",fontFamily:"var(--M)"}},r.ticker),h("span",{style:{fontSize:"9px",padding:"1px 5px",borderRadius:"3px",fontWeight:"700",background:r.direction==="long"?"rgba(34,197,94,0.18)":"rgba(239,68,68,0.18)",color:r.direction==="long"?"var(--green)":"var(--red)"}},r.direction==="long"?"LONG":"SHORT")),h("div",{style:{fontSize:"10px",color:"#999",marginTop:"1px"}},new Date(r.date).toLocaleString("zh-TW"))),h("span",{style:{fontSize:"11px",fontWeight:"700",color:sC,fontFamily:"var(--M)"}},sT));
+btn.addEventListener("click",()=>{ST.viewRec=r;ST.page="result";render()});wrap.append(btn)})}
+return wrap}
+
+// ═══ BUY HISTORY ═══
+function renderBuyHistory(){const recs=ST.records;const wrap=h("div");const ag="linear-gradient(135deg,#f59e0b,#d97706)";
+if(!recs.length){wrap.append(h("div",{style:{textAlign:"center",paddingTop:"60px"}},h("div",{style:{fontSize:"44px",opacity:"0.35"}},"📋"),h("p",{style:{color:"#999",fontSize:"14px",margin:"10px 0 20px"}},"還沒有紀錄"),(()=>{const b=h("button",{style:{padding:"12px 28px",borderRadius:"10px",border:"none",fontSize:"14px",fontWeight:"700",background:ag,color:"#000"}},"＋ 新檢查");b.addEventListener("click",()=>{ST.page="start";render()});return b})()));return wrap}
+const tot=recs.length,opN=recs.filter(r=>r.positionStatus==="open").length,clN=recs.filter(r=>r.positionStatus==="closed").length,passN=recs.filter(r=>BUY_CORE.filter(i=>isCP(i.id,r.statuses,BUY_ALL)).length>=6).length;
+wrap.append(h("div",{style:{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:"12px"}},h("h2",{style:{margin:"0",fontSize:"18px",fontWeight:"600"}},"📋 建倉紀錄"),(()=>{const b=h("button",{style:{padding:"7px 14px",borderRadius:"8px",border:"none",fontSize:"12px",fontWeight:"700",background:ag,color:"#000"}},"＋ 新檢查");b.addEventListener("click",()=>{ST.page="start";render()});return b})()));
+const stats=h("div",{style:{display:"flex",gap:"5px",marginBottom:"14px"}});
+[{n:tot,l:"總數",c:"var(--t1)"},{n:opN,l:"開倉中",c:"var(--green)"},{n:clN,l:"已平倉",c:"var(--t3)"},{n:tot-passN,l:"未達標",c:"var(--red)"}].forEach(x=>{stats.append(h("div",{style:{flex:"1",padding:"7px 3px",borderRadius:"8px",background:"rgba(255,255,255,0.035)",textAlign:"center"}},h("div",{style:{fontSize:"17px",fontWeight:"600",color:x.c,fontFamily:"var(--M)"}},String(x.n)),h("div",{style:{fontSize:"9px",color:"#999"}},x.l)))});
+wrap.append(stats);
+[...recs].sort((a,b)=>new Date(b.date)-new Date(a.date)).forEach(r=>{const c=BUY_CORE.filter(it=>isCP(it.id,r.statuses,BUY_ALL)).length;const ok=c>=6;
+const btn=h("button",{style:{width:"100%",padding:"12px 14px",borderRadius:"10px",marginBottom:"6px",background:"rgba(255,255,255,0.035)",border:"1px solid rgba(255,255,255,0.07)",display:"flex",alignItems:"center",gap:"10px",textAlign:"left"}},h("span",{style:{fontSize:"20px"}},ok?"✅":"⛔"),h("div",{style:{flex:"1",minWidth:"0"}},h("div",{style:{display:"flex",alignItems:"center",gap:"5px"}},h("span",{style:{fontSize:"15px",fontWeight:"600",color:"var(--t1)",fontFamily:"var(--M)"}},r.ticker),h("span",{style:{fontSize:"9px",padding:"1px 5px",borderRadius:"3px",fontWeight:"700",background:r.direction==="long"?"rgba(34,197,94,0.18)":"rgba(239,68,68,0.18)",color:r.direction==="long"?"var(--green)":"var(--red)"}},r.direction==="long"?"LONG":"SHORT"),h("span",{style:{fontSize:"8px",padding:"1px 4px",borderRadius:"3px",fontWeight:"700",background:r.positionStatus==="open"?"rgba(34,197,94,0.1)":"rgba(255,255,255,0.04)",color:r.positionStatus==="open"?"var(--green)":"#666"}},r.positionStatus==="open"?"開倉中":"已平倉")),h("div",{style:{fontSize:"11px",color:"#999",marginTop:"1px"}},new Date(r.date).toLocaleString("zh-TW"))),h("span",{style:{fontSize:"12px",fontWeight:"700",color:ok?"var(--green)":"var(--red)",fontFamily:"var(--M)"}},`${c}/6`));
+btn.addEventListener("click",()=>{ST.viewRec=r;ST.page="result";render()});wrap.append(btn)});return wrap}
+
+function renderHistory(){return mode==="buy"?renderBuyHistory():renderSellHistory()}
+
+// ═══ START (buy always, sell manual only) ═══
+function renderStart(){const isBuy=mode==="buy";const ag=isBuy?"linear-gradient(135deg,#f59e0b,#d97706)":"linear-gradient(135deg,#22d3ee,#06b6d4)";
+const wrap=h("div",{style:{display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",minHeight:"70dvh"}});const inner=h("div",{style:{width:"100%",maxWidth:"360px",textAlign:"center",padding:"0 16px"}});
+inner.append(h("div",{style:{fontSize:"44px",marginBottom:"8px"}},isBuy?"🛡️":"📤"),h("h1",{style:{fontSize:"22px",fontWeight:"600",color:"var(--t1)",margin:"0 0 3px"}},isBuy?"建倉前檢查":"平倉前檢查（手動）"),h("p",{style:{color:"var(--t3)",fontSize:"13px",margin:"0 0 24px"}},isBuy?"先過清單，再按下單":"紀律出場，不讓情緒做主"));
+const inp=h("input",{placeholder:"股票代號 e.g. AAPL",style:{width:"100%",padding:"12px",fontSize:"17px",fontWeight:"600",background:"rgba(255,255,255,0.06)",border:"2px solid rgba(255,255,255,0.12)",borderRadius:"10px",color:"var(--t1)",textAlign:"center",outline:"none",letterSpacing:"2px",fontFamily:"var(--M)"}});inp.value=ST.ticker;inp.addEventListener("input",()=>{ST.ticker=inp.value.toUpperCase();inp.value=ST.ticker;ub()});inner.append(inp);
+const dr=h("div",{style:{display:"flex",gap:"8px",marginTop:"10px"}});["long","short"].forEach(v=>{const b=h("button",{style:{flex:"1",padding:"10px",borderRadius:"8px",border:"none",fontSize:"13px",fontWeight:"600",transition:"all .15s"}},v==="long"?"📈 做多":"📉 做空");b.addEventListener("click",()=>{ST.dir=v;render()});Object.assign(b.style,{background:ST.dir===v?(v==="long"?"#22c55e":"#ef4444"):"rgba(255,255,255,0.06)",color:ST.dir===v?"#000":"#999"});dr.append(b)});inner.append(dr);
+if(!isBuy){const pf=h("div",{style:{display:"flex",gap:"8px",marginTop:"12px"}});[["入場價","entry"],["現價","currentPrice"]].forEach(([l,k])=>{const col=h("div",{style:{flex:"1"}});col.append(h("div",{style:{fontSize:"10px",color:"#777",marginBottom:"3px",textAlign:"center"}},l));const pi=h("input",{type:"number",inputmode:"decimal",placeholder:"—",style:{width:"100%",padding:"9px 4px",borderRadius:"8px",fontSize:"14px",background:"rgba(255,255,255,0.05)",border:"1.5px solid rgba(255,255,255,0.1)",color:"var(--t1)",textAlign:"center",outline:"none",fontFamily:"var(--M)"}});pi.value=ST[k];pi.addEventListener("input",()=>{ST[k]=pi.value});col.append(pi);pf.append(col)});inner.append(pf)}
+const btn=h("button",{style:{marginTop:"20px",width:"100%",padding:"14px",borderRadius:"10px",border:"none",fontSize:"15px",fontWeight:"700",transition:"all .2s"}},"開始檢查 →");
+const ub=()=>{const ok=ST.ticker.trim();Object.assign(btn.style,{background:ok?ag:"rgba(255,255,255,0.06)",color:ok?"#000":"#444",cursor:ok?"pointer":"default"})};ub();
+btn.addEventListener("click",()=>{if(ST.ticker.trim()){ST.editingRec=null;ST.sts={};ST.notes={};if(isBuy){ST.entry="";ST.stop="";ST.target=""}ST.page="check";render()}});
+const back=h("button",{style:{marginTop:"8px",background:"none",border:"none",color:"#777",fontSize:"12px"}},"← 返回");back.addEventListener("click",()=>{ST.page="history";render()});
+inner.append(btn,back);wrap.append(inner);return wrap}
+
+// ═══ CHECK PAGE ═══
+function renderCheck(){
+const isBuy=mode==="buy";const{core,extra,all}=getIt();const ag=isBuy?"linear-gradient(135deg,#f59e0b,#d97706)":"linear-gradient(135deg,#22d3ee,#06b6d4)";
+const wrap=h("div");const{ticker,dir,sts}=ST;const ct=coreN();const cp=core.filter(i=>isCP(i.id,sts,all)).length;const allDone=all.every(i=>isDone(i.id,sts,all));const rem=all.filter(i=>!isDone(i.id,sts,all)).length;
+const dc=dir==="long"?"var(--green)":"var(--red)";const db=dir==="long"?"rgba(34,197,94,0.18)":"rgba(239,68,68,0.18)";
+wrap.append(h("div",{style:{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:"10px"}},h("div",{style:{display:"flex",alignItems:"center",gap:"8px"}},h("h2",{style:{margin:"0",fontSize:"20px",fontWeight:"600",fontFamily:"var(--M)"}},ticker),h("span",{style:{fontSize:"10px",padding:"2px 7px",borderRadius:"5px",fontWeight:"700",background:db,color:dc}},dir==="long"?"LONG":"SHORT"),h("span",{style:{fontSize:"10px",padding:"2px 7px",borderRadius:"5px",fontWeight:"700",background:isBuy?"var(--amberBg)":"var(--cyanBg)",color:isBuy?"var(--amber)":"var(--cyan)"}},isBuy?"建倉":"平倉")),(()=>{if(isBuy)return h("div",{style:{fontSize:"15px",color:cp>=ct?"var(--green)":"var(--yellow)",fontWeight:"800",fontFamily:"var(--M)"}},`${cp}/${ct}`);const{danger}=cntSig(sts);return h("div",{style:{fontSize:"12px",color:danger>=4?"var(--red)":danger>=2?"var(--yellow)":"var(--green)",fontWeight:"800",fontFamily:"var(--M)"}},`⚠️ ${danger} 項警示`)})()));
+
+// Linked buy context + current price (sell with linked buy)
+if(!isBuy&&ST.linkedBuy){const lr=ST.linkedBuy;const days=Math.floor((Date.now()-new Date(lr.date).getTime())/864e5);
+wrap.append(h("div",{style:{padding:"10px 12px",borderRadius:"8px",marginBottom:"10px",background:"rgba(34,211,238,0.04)",border:"1px solid rgba(34,211,238,0.1)"}},
+  h("div",{style:{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:"6px"}},h("span",{style:{fontSize:"10px",color:"var(--cyan)",fontWeight:"700"}},"🔗 建倉資料"),h("span",{style:{fontSize:"10px",color:"#555",fontFamily:"var(--M)"}},`持倉 ${days} 天`)),
+  h("div",{style:{display:"flex",gap:"0",fontSize:"11px",fontFamily:"var(--M)"}},
+    lr.entry?h("div",{style:{flex:"1",textAlign:"center",padding:"4px",background:"rgba(255,255,255,0.03)",borderRadius:"5px 0 0 5px",border:"1px solid rgba(255,255,255,0.05)"}},h("div",{style:{fontSize:"8px",color:"#666"}},"入場"),h("div",{style:{color:"var(--t2)",fontWeight:"600"}},lr.entry)):null,
+    lr.stop?h("div",{style:{flex:"1",textAlign:"center",padding:"4px",background:"rgba(255,255,255,0.03)",border:"1px solid rgba(255,255,255,0.05)",borderLeft:"none"}},h("div",{style:{fontSize:"8px",color:"#666"}},"止損"),h("div",{style:{color:"var(--red)",fontWeight:"600",opacity:"0.8"}},lr.stop)):null,
+    lr.target?h("div",{style:{flex:"1",textAlign:"center",padding:"4px",background:"rgba(255,255,255,0.03)",borderRadius:"0 5px 5px 0",border:"1px solid rgba(255,255,255,0.05)",borderLeft:"none"}},h("div",{style:{fontSize:"8px",color:"#666"}},"目標"),h("div",{style:{color:"var(--green)",fontWeight:"600",opacity:"0.8"}},lr.target)):null),
+  h("div",{style:{marginTop:"8px",display:"flex",alignItems:"center",gap:"8px"}},h("span",{style:{fontSize:"11px",color:"#888",whiteSpace:"nowrap"}},"現價"),(()=>{const pi=h("input",{type:"number",inputmode:"decimal",placeholder:"輸入現價...",style:{flex:"1",padding:"7px 10px",borderRadius:"7px",fontSize:"14px",fontWeight:"700",background:"rgba(255,255,255,0.06)",border:"1.5px solid rgba(34,211,238,0.2)",color:"var(--t1)",outline:"none",fontFamily:"var(--M)"}});pi.value=ST.currentPrice;pi.addEventListener("input",()=>{ST.currentPrice=pi.value;upPnl()});return pi})())));
+const pnlBox=h("div",{id:"pnl-box"});wrap.append(pnlBox);
+const upPnl=()=>{pnlBox.innerHTML="";const e=parseFloat(ST.entry),c=parseFloat(ST.currentPrice);if(!e||!c)return;const pnl=(((c-e)/e)*100).toFixed(2),g=parseFloat(pnl)>=0;
+  pnlBox.append(h("div",{style:{padding:"6px 12px",borderRadius:"8px",marginBottom:"10px",background:g?"rgba(34,197,94,0.06)":"rgba(239,68,68,0.06)",border:`1px solid ${g?"rgba(34,197,94,0.2)":"rgba(239,68,68,0.2)"}`,display:"flex",alignItems:"center",gap:"8px",fontFamily:"var(--M)"}},h("span",{style:{fontSize:"10px",color:"#888"}},"盈虧"),h("span",{style:{fontSize:"18px",fontWeight:"800",color:g?"var(--green)":"var(--red)"}},`${g?"+":""}${pnl}%`),h("span",{style:{fontSize:"10px",color:"#666"}},`${ST.entry} → ${ST.currentPrice}`)))};upPnl();
+} else if(!isBuy&&ST.entry&&ST.currentPrice){const e=parseFloat(ST.entry),c=parseFloat(ST.currentPrice);if(e&&c){const pnl=(((c-e)/e)*100).toFixed(2),g=parseFloat(pnl)>=0;wrap.append(h("div",{style:{padding:"8px 12px",borderRadius:"8px",marginBottom:"10px",background:g?"rgba(34,197,94,0.08)":"rgba(239,68,68,0.08)",border:`1px solid ${g?"rgba(34,197,94,0.25)":"rgba(239,68,68,0.25)"}`,display:"flex",alignItems:"center",gap:"8px",fontFamily:"var(--M)"}},h("span",{style:{fontSize:"11px",color:"#999"}},"盈虧"),h("span",{style:{fontSize:"18px",fontWeight:"800",color:g?"var(--green)":"var(--red)"}},`${g?"+":""}${pnl}%`)))}}
+
+// Progress
+const doneC=all.filter(i=>isDone(i.id,sts,all)).length;
+wrap.append(h("div",{style:{marginBottom:"14px"}},h("div",{style:{display:"flex",justifyContent:"space-between",marginBottom:"4px"}},h("span",{style:{fontSize:"11px",color:"#888",fontFamily:"var(--M)"}},"進度"),h("span",{style:{fontSize:"11px",color:doneC===all.length?"var(--green)":"#aaa",fontWeight:"700",fontFamily:"var(--M)"}},`${doneC}/${all.length}`)),h("div",{style:{height:"3px",borderRadius:"2px",background:"rgba(255,255,255,0.06)",overflow:"hidden"}},h("div",{style:{height:"100%",borderRadius:"2px",width:`${(doneC/all.length)*100}%`,background:doneC===all.length?"var(--green)":isBuy?"var(--amber)":"var(--cyan)",transition:"width .3s"}}))));
+
+wrap.append(h("div",{style:{fontSize:"11px",color:"#aaa",marginBottom:"6px",fontWeight:"700"}},isBuy?`🔑 核心項目 · ${ct}/${ct} 才入場`:"🔑 核心項目 · 逐項回答事實"));
+core.forEach(item=>wrap.append(renderItem(item,true)));
+wrap.append(h("div",{style:{fontSize:"11px",color:"#aaa",margin:"16px 0 6px",fontWeight:"700"}},"📌 額外項目"));
+extra.forEach(item=>wrap.append(renderItem(item,false)));
+
+if(isBuy){wrap.append(h("div",{style:{fontSize:"11px",color:"#aaa",margin:"16px 0 6px",fontWeight:"700"}},"💰 價位（選填）"));
+const pr=h("div",{style:{display:"flex",gap:"8px"}});[["入場","entry"],["止損","stop"],["目標","target"]].forEach(([l,k])=>{const col=h("div",{style:{flex:"1 1 0",minWidth:"0"}});col.append(h("div",{style:{fontSize:"10px",color:"#777",marginBottom:"3px",textAlign:"center"}},l));const pi=h("input",{type:"number",inputmode:"decimal",placeholder:"—",style:{width:"100%",padding:"9px 4px",borderRadius:"8px",fontSize:"14px",background:"rgba(255,255,255,0.05)",border:"1.5px solid rgba(255,255,255,0.1)",color:"var(--t1)",textAlign:"center",outline:"none",fontFamily:"var(--M)"}});pi.value=ST[k];pi.addEventListener("input",()=>{ST[k]=pi.value;uRR()});col.append(pi);pr.append(col)});wrap.append(pr);
+const rrB=h("div");wrap.append(rrB);
+const uRR=()=>{rrB.innerHTML="";const e=parseFloat(ST.entry),s=parseFloat(ST.stop),t=parseFloat(ST.target);if(!e||!s||!t||e===s)return;const r=Math.abs(e-s),w=Math.abs(t-e),rr=(w/r).toFixed(2),g=w/r>=1;
+  rrB.append(h("div",{style:{marginTop:"12px",padding:"10px 14px",borderRadius:"10px",background:g?"rgba(34,197,94,0.08)":"rgba(239,68,68,0.08)",border:`1px solid ${g?"rgba(34,197,94,0.25)":"rgba(239,68,68,0.25)"}`,display:"flex",alignItems:"baseline",gap:"10px",flexWrap:"wrap"}},h("div",null,h("span",{style:{fontSize:"11px",color:"#999",fontFamily:"var(--M)"}},"R:R "),h("span",{style:{fontSize:"22px",fontWeight:"600",color:g?"var(--green)":"var(--red)",fontFamily:"var(--M)"}},`1:${rr}`)),h("div",{style:{fontSize:"11px",color:"#888",fontFamily:"var(--M)"}},`風險 ${r.toFixed(2)} · 回報 ${w.toFixed(2)}`)))};uRR()}
+
+const sg=!allDone?"rgba(255,255,255,0.06)":isBuy?(cp>=ct?"linear-gradient(135deg,#22c55e,#16a34a)":ag):verdict(sts).grad;
+const sb=h("button",{style:{marginTop:"18px",width:"100%",padding:"14px",borderRadius:"10px",border:"none",fontSize:"15px",fontWeight:"700",transition:"all .25s",background:sg,color:allDone?"#000":"#444"}},allDone?(ST.editingRec?"💾 更新結果":"💾 儲存結果"):`還剩 ${rem} 項未填`);
+if(allDone)sb.addEventListener("click",()=>{const rec={ticker,direction:dir,statuses:{...sts},notes:{...ST.notes},entry:ST.entry,stop:ST.stop,target:ST.target,currentPrice:ST.currentPrice,corePass:cp,date:ST.editingRec?ST.editingRec.date:new Date().toISOString(),mode};
+  if(isBuy)rec.positionStatus=ST.editingRec?ST.editingRec.positionStatus||"open":"open";
+  const ar=ldAll();
+  // If editing, remove old record first
+  if(ST.editingRec){const oi=ar.findIndex(r=>r.date===ST.editingRec.date&&r.ticker===ST.editingRec.ticker&&r.mode===ST.editingRec.mode);if(oi>=0)ar.splice(oi,1)}
+  // Sell: link to buy, only close if full_sell
+  if(!isBuy&&ST.linkedBuy){rec.linkedBuyDate=ST.linkedBuy.date;rec.linkedBuyTicker=ST.linkedBuy.ticker;const bi=ar.findIndex(r=>r.mode==="buy"&&r.date===ST.linkedBuy.date&&r.ticker===ST.linkedBuy.ticker);if(bi>=0){if(sts[9]==="full_sell"){ar[bi].positionStatus="closed";ar[bi].linkedSellDate=rec.date}else{ar[bi].positionStatus="open";delete ar[bi].linkedSellDate}}}
+  ar.push(rec);svAll(ar);ST.records=byM(mode);ST.viewRec=rec;ST.page="result";render()});
+const cb=h("button",{style:{marginTop:"4px",width:"100%",padding:"8px",border:"none",background:"transparent",color:"#777",fontSize:"12px"}},"取消");cb.addEventListener("click",()=>{ST.editingRec=null;ST.page="history";render()});
+wrap.append(sb,cb);return wrap}
+
+// ═══ RENDER ITEM ═══
+function renderItem(item,isCore,readOnly){
+const isBuy=mode==="buy";const{all}=getIt();const sMap=readOnly&&ST.viewRec?ST.viewRec.statuses:ST.sts;const status=sMap[item.id]||"none";
+const isDur=item.type==="duration",isPart=item.type==="partial",hasOpts=!!item.opts;
+let cBg="var(--card)",cBd="var(--bdr)";
+if(isDur){const d=DURS.find(d=>d.key===status);if(d){cBg=d.bg;cBd=d.bdr}}
+else if(isPart){const p=PO.find(p=>p.key===status);if(p){cBg=p.bg;cBd=p.bdr}}
+else if(hasOpts){const o=item.opts.find(o=>o.key===status);if(o){const s=SS[o.signal];cBg=s.bg;cBd=s.bdr}}
+else{const s=BS[status];if(s){cBg=s.bg;cBd=s.bdr}}
+
+const card=h("div",{style:{padding:"12px 14px",borderRadius:"12px",marginBottom:"8px",background:cBg,border:`1px solid ${cBd}`,transition:"all .2s"}});
+const hdr=h("div",{style:{display:"flex",alignItems:"center",gap:"6px",marginBottom:"4px"}},h("span",{style:{fontSize:"11px",fontWeight:"600",color:"#555",fontFamily:"var(--M)"}},`${item.id}.`));
+if(isCore)hdr.append(h("span",{style:{fontSize:"9px",fontWeight:"600",color:isBuy?"var(--amber)":"var(--cyan)",background:isBuy?"var(--amberBg)":"var(--cyanBg)",padding:"1px 5px",borderRadius:"3px"}},"核心"));
+if(isDur){const d=DURS.find(d=>d.key===status);if(d)hdr.append(h("span",{style:{fontSize:"11px",marginLeft:"auto",color:d.c,fontWeight:"700"}},d.label))}
+else if(isPart){const p=PO.find(p=>p.key===status);if(p)hdr.append(h("span",{style:{fontSize:"11px",marginLeft:"auto",color:p.c,fontWeight:"700"}},p.label))}
+else if(hasOpts){const o=item.opts.find(o=>o.key===status);if(o)hdr.append(h("span",{style:{fontSize:"13px",marginLeft:"auto"}},SS[o.signal].icon))}
+else{const s=BS[status];if(s)hdr.append(h("span",{style:{fontSize:"13px",marginLeft:"auto"}},s.icon))}
+card.append(hdr);
+
+let hint=item.hint;
+if(!isBuy&&ST.linkedBuy&&item.buyField){const val=ST.linkedBuy[item.buyField];if(val)hint+=` (你設的${item.buyField==="target"?"目標價":"止損價"}：${val})`}
+
+card.append(h("div",{style:{fontSize:"14px",fontWeight:"700",color:"var(--t2)",lineHeight:"1.4"}},item.label));
+card.append(h("div",{style:{fontSize:"12px",color:"var(--t3)",marginTop:"2px",lineHeight:"1.4"}},hint));
+
+// Show buy catalyst note context during sell check
+if(!isBuy&&!readOnly&&ST.linkedBuy&&item.buyCtx){const bn=ST.linkedBuy.notes?.[item.buyCtx];
+  if(bn)card.append(h("div",{style:{marginTop:"4px",padding:"6px 8px",borderRadius:"6px",background:"rgba(245,158,11,0.06)",border:"1px solid rgba(245,158,11,0.12)",fontSize:"11px",color:"#ccc",lineHeight:"1.4"}},h("span",{style:{fontSize:"9px",color:"var(--amber)",fontWeight:"700",display:"block",marginBottom:"2px"}},"📝 你建倉時寫的催化劑："),bn))}
+
+if(readOnly){
+  if(isDur){const d=DURS.find(d=>d.key===status);if(d)card.append(h("div",{style:{marginTop:"6px"}},h("span",{style:{fontSize:"12px",fontWeight:"700",color:d.c,background:d.bg,padding:"2px 8px",borderRadius:"5px",border:`1px solid ${d.bdr}`}},`${d.label} (${d.sub})`)))}
+  else if(isPart){const p=PO.find(p=>p.key===status);if(p)card.append(h("div",{style:{marginTop:"6px",fontSize:"12px",fontWeight:"700",color:p.c}},p.label))}
+  else if(hasOpts){const o=item.opts.find(o=>o.key===status);if(o)card.append(h("div",{style:{marginTop:"6px",fontSize:"12px",fontWeight:"700",color:SS[o.signal].c}},o.label))}
+  else{const s=BS[status];if(s)card.append(h("div",{style:{marginTop:"6px",fontSize:"12px",fontWeight:"700",color:s.c}},s.label))}
+  const note=ST.viewRec?.notes?.[item.id];if(note)card.append(h("div",{style:{marginTop:"3px",fontSize:"12px",color:"#bbb",fontStyle:"italic",lineHeight:"1.4"}},note));
+} else {
+  if(isDur){const row=h("div",{style:{display:"flex",gap:"5px",marginTop:"12px"}});DURS.forEach(d=>{const on=status===d.key;const btn=h("button",{style:{flex:"1",padding:"8px 2px",borderRadius:"8px",background:on?d.bg:"rgba(255,255,255,0.03)",border:`1.5px solid ${on?d.bdr:"rgba(255,255,255,0.07)"}`,display:"flex",flexDirection:"column",alignItems:"center",gap:"1px",transition:"all .12s"}},h("span",{style:{fontSize:"13px",fontWeight:"600",color:on?d.c:"#666"}},d.label),h("span",{style:{fontSize:"9px",color:on?d.c:"#555",opacity:on?"0.7":"1"}},d.sub));btn.addEventListener("click",()=>{ST.sts[item.id]=on?"none":d.key;render()});row.append(btn)});card.append(row)}
+  else if(isPart){const row=h("div",{style:{display:"flex",gap:"5px",marginTop:"12px"}});PO.forEach(p=>{const on=status===p.key;const btn=h("button",{style:{flex:"1",padding:"6px 2px",borderRadius:"7px",background:on?p.bg:"rgba(255,255,255,0.03)",border:`1.5px solid ${on?p.bdr:"rgba(255,255,255,0.07)"}`,display:"flex",alignItems:"center",justifyContent:"center",gap:"3px",transition:"all .12s"}},h("span",{style:{fontSize:"10px",fontWeight:"600",color:on?p.c:"#666"}},p.label));btn.addEventListener("click",()=>{ST.sts[item.id]=on?"none":p.key;render()});row.append(btn)});card.append(row)}
+  else if(hasOpts){const row=h("div",{style:{display:"flex",gap:"5px",marginTop:"12px"}});item.opts.forEach(opt=>{const on=status===opt.key;const s=SS[opt.signal];const btn=h("button",{style:{flex:"1",padding:"6px 2px",borderRadius:"7px",background:on?s.bg:"rgba(255,255,255,0.03)",border:`1.5px solid ${on?s.bdr:"rgba(255,255,255,0.07)"}`,display:"flex",alignItems:"center",justifyContent:"center",gap:"3px",transition:"all .12s"}},h("span",{style:{fontSize:"12px",lineHeight:"1"}},s.icon),h("span",{style:{fontSize:"10px",fontWeight:"400",color:on?s.c:"#666",letterSpacing:"0.3px"}},opt.label));btn.addEventListener("click",()=>{ST.sts[item.id]=on?"none":opt.key;render()});row.append(btn)});card.append(row)}
+  else{const row=h("div",{style:{display:"flex",gap:"5px",marginTop:"12px"}});["pass","warn","fail"].forEach(k=>{const s=BS[k],on=status===k;const btn=h("button",{style:{flex:"1",padding:"6px 2px",borderRadius:"7px",background:on?s.bg:"rgba(255,255,255,0.03)",border:`1.5px solid ${on?s.bdr:"rgba(255,255,255,0.07)"}`,display:"flex",alignItems:"center",justifyContent:"center",gap:"3px",transition:"all .12s"}},h("span",{style:{fontSize:"12px",lineHeight:"1"}},s.icon),h("span",{style:{fontSize:"10px",fontWeight:"400",color:on?s.c:"#666",letterSpacing:"0.3px"}},s.label));btn.addEventListener("click",()=>{ST.sts[item.id]=on?"none":k;render()});row.append(btn)});card.append(row)}
+  const ta=h("textarea",{placeholder:"補充筆記...",rows:"2",style:{marginTop:"10px",width:"100%",background:"rgba(255,255,255,0.04)",border:"1px solid rgba(255,255,255,0.08)",borderRadius:"8px",color:"#ddd",padding:"8px 10px",fontSize:"12px",resize:"vertical",outline:"none",lineHeight:"1.5"}});ta.value=ST.notes[item.id]||"";ta.addEventListener("input",()=>{ST.notes[item.id]=ta.value});card.append(ta)}
+return card}
+
+// ═══ RESULT PAGE ═══
+function renderResult(){const rec=ST.viewRec;if(!rec)return h("div");const rm=rec.mode||mode;const isBuy=rm==="buy";
+const{core,all}=isBuy?{core:BUY_CORE,all:BUY_ALL}:{core:SELL_CORE,all:SELL_ALL};const ct=isBuy?6:7;const wrap=h("div");const cp=core.filter(i=>isCP(i.id,rec.statuses,all)).length;
+const back=h("button",{style:{background:"none",border:"none",color:"#aaa",fontSize:"13px",padding:"4px 0",marginBottom:"10px"}},"← 返回紀錄");back.addEventListener("click",()=>{ST.page="history";render()});wrap.append(back);
+let vI,vT,vC;if(isBuy){const ok=cp>=ct;vI=ok?"✅":"⛔";vT=ok?"符合入場條件":"未達標，建議等更好 setup";vC=ok?"var(--green)":"var(--red)"}else{const v=verdict(rec.statuses);vI=v.icon;vT=v.text;vC=v.color}
+const dirC=rec.direction==="long"?"var(--green)":"var(--red)";
+wrap.append(h("div",{style:{textAlign:"center",marginBottom:"16px"}},h("div",{style:{fontSize:"44px"}},vI),h("h2",{style:{fontSize:"20px",fontWeight:"600",margin:"6px 0 2px",fontFamily:"var(--M)"}},rec.ticker," ",h("span",{style:{fontSize:"12px",color:dirC}},rec.direction==="long"?"LONG":"SHORT")),h("div",{style:{fontSize:"12px",color:"var(--t3)"}},new Date(rec.date).toLocaleString("zh-TW")),
+  isBuy?h("div",{style:{marginTop:"4px"}},h("span",{style:{fontSize:"10px",fontWeight:"700",padding:"2px 8px",borderRadius:"4px",background:rec.positionStatus==="open"?"rgba(34,197,94,0.12)":"rgba(255,255,255,0.06)",color:rec.positionStatus==="open"?"var(--green)":"#888",border:`1px solid ${rec.positionStatus==="open"?"rgba(34,197,94,0.3)":"rgba(255,255,255,0.1)"}`}},rec.positionStatus==="open"?"🟢 開倉中":"⬜ 已平倉")):null,
+  h("div",{style:{fontSize:"14px",fontWeight:"600",color:vC,marginTop:"4px"}},vT),
+  isBuy?h("div",{style:{fontSize:"14px",fontWeight:"600",color:cp>=ct?"var(--green)":"var(--red)",marginTop:"2px",fontFamily:"var(--M)"}},`核心 ${cp}/${ct}`):h("div",{style:{fontSize:"12px",color:"var(--t3)",marginTop:"2px"}},(()=>{const{danger,caution,safe}=cntSig(rec.statuses);return`安全 ${safe} · 注意 ${caution} · 警示 ${danger}`})())));
+
+if(!isBuy&&rec.linkedBuyDate){const ar=ldAll();const lb=ar.find(r=>r.mode==="buy"&&r.date===rec.linkedBuyDate&&r.ticker===rec.linkedBuyTicker);
+  if(lb){const hd=Math.floor((new Date(rec.date)-new Date(lb.date))/864e5);wrap.append(h("div",{style:{padding:"10px 12px",borderRadius:"8px",marginBottom:"10px",background:"rgba(34,211,238,0.05)",border:"1px solid rgba(34,211,238,0.12)"}},h("div",{style:{fontSize:"11px",color:"var(--cyan)",fontWeight:"700",marginBottom:"4px"}},"🔗 原始建倉資料"),h("div",{style:{display:"flex",gap:"10px",fontSize:"11px",color:"#999",fontFamily:"var(--M)",flexWrap:"wrap"}},lb.entry?h("span",null,`入場 ${lb.entry}`):null,lb.stop?h("span",null,`止損 ${lb.stop}`):null,lb.target?h("span",null,`目標 ${lb.target}`):null,h("span",null,`持倉 ${hd} 天`)),h("div",{style:{fontSize:"10px",color:"#666",marginTop:"3px"}},`建倉: ${new Date(lb.date).toLocaleString("zh-TW")}`)))}}
+
+if(!isBuy&&rec.entry&&rec.currentPrice){const e=parseFloat(rec.entry),c=parseFloat(rec.currentPrice);if(e&&c){const pnl=(((c-e)/e)*100).toFixed(2),g=parseFloat(pnl)>=0;wrap.append(h("div",{style:{padding:"8px 12px",borderRadius:"8px",marginBottom:"10px",background:g?"rgba(34,197,94,0.08)":"rgba(239,68,68,0.08)",border:`1px solid ${g?"rgba(34,197,94,0.25)":"rgba(239,68,68,0.25)"}`,display:"flex",alignItems:"center",gap:"8px",fontFamily:"var(--M)",justifyContent:"center"}},h("span",{style:{fontSize:"11px",color:"#999"}},"盈虧"),h("span",{style:{fontSize:"18px",fontWeight:"600",color:g?"var(--green)":"var(--red)"}},`${g?"+":""}${pnl}%`)))}}
+
+const sm=mode;mode=rm;(isBuy?BUY_ALL:SELL_ALL).forEach(item=>wrap.append(renderItem(item,isBuy?item.id<=6:item.id<=7,true)));mode=sm;
+
+if(isBuy){const e=parseFloat(rec.entry),s=parseFloat(rec.stop),t=parseFloat(rec.target);
+  if(e&&s&&t&&e!==s){const r=Math.abs(e-s),w=Math.abs(t-e),rr=(w/r).toFixed(2),g=w/r>=1;wrap.append(h("div",{style:{marginTop:"12px",padding:"10px 14px",borderRadius:"10px",background:g?"rgba(34,197,94,0.08)":"rgba(239,68,68,0.08)",border:`1px solid ${g?"rgba(34,197,94,0.25)":"rgba(239,68,68,0.25)"}`,display:"flex",alignItems:"baseline",gap:"10px",flexWrap:"wrap"}},h("div",null,h("span",{style:{fontSize:"11px",color:"#999",fontFamily:"var(--M)"}},"R:R "),h("span",{style:{fontSize:"22px",fontWeight:"800",color:g?"var(--green)":"var(--red)",fontFamily:"var(--M)"}},`1:${rr}`)),h("div",{style:{fontSize:"11px",color:"#888",fontFamily:"var(--M)"}},`風險 ${r.toFixed(2)} · 回報 ${w.toFixed(2)}`)))}
+  if(rec.entry)wrap.append(h("div",{style:{marginTop:"10px",padding:"8px 12px",borderRadius:"8px",background:"rgba(255,255,255,0.03)",display:"flex",justifyContent:"space-around",fontFamily:"var(--M)",fontSize:"12px",color:"#bbb"}},h("span",null,`入場 ${rec.entry}`),h("span",null,`止損 ${rec.stop}`),h("span",null,`目標 ${rec.target}`)));
+  if(rec.positionStatus==="open"){const sb=h("button",{style:{marginTop:"14px",width:"100%",padding:"12px",borderRadius:"10px",border:"1px solid rgba(34,211,238,0.3)",background:"rgba(34,211,238,0.08)",color:"var(--cyan)",fontSize:"13px",fontWeight:"700"}},"📤 進行平倉檢查");
+    sb.addEventListener("click",()=>{mode="sell";$("tabBuy").classList.remove("active");$("tabSell").classList.add("active");ST.editingRec=null;ST.linkedBuy=rec;ST.ticker=rec.ticker;ST.dir=rec.direction;ST.entry=rec.entry||"";ST.stop=rec.stop||"";ST.target=rec.target||"";ST.currentPrice="";ST.sts={};ST.notes={};ST.records=byM("sell");ST.page="check";render()});wrap.append(sb)}}
+
+// Edit button
+const editBtn=h("button",{style:{marginTop:"14px",width:"100%",padding:"12px",borderRadius:"10px",border:"1px solid rgba(245,158,11,0.3)",background:"rgba(245,158,11,0.08)",color:"var(--amber)",fontSize:"13px",fontWeight:"700"}},"✏️ 編輯紀錄");
+editBtn.addEventListener("click",()=>{
+  const rm2=rec.mode||mode;mode=rm2;$("tabBuy").classList.toggle("active",rm2==="buy");$("tabSell").classList.toggle("active",rm2==="sell");
+  ST.editingRec=rec;ST.ticker=rec.ticker;ST.dir=rec.direction;ST.sts={...rec.statuses};ST.notes={...rec.notes};ST.entry=rec.entry||"";ST.stop=rec.stop||"";ST.target=rec.target||"";ST.currentPrice=rec.currentPrice||"";
+  // Restore linkedBuy for sell records
+  if(!isBuy&&rec.linkedBuyDate){const ar2=ldAll();ST.linkedBuy=ar2.find(r=>r.mode==="buy"&&r.date===rec.linkedBuyDate&&r.ticker===rec.linkedBuyTicker)||null}else{ST.linkedBuy=null}
+  ST.records=byM(mode);ST.page="check";render()});
+wrap.append(editBtn);
+
+const del=h("button",{style:{marginTop:"6px",width:"100%",padding:"10px",borderRadius:"10px",border:"1px solid rgba(239,68,68,0.25)",background:"transparent",color:"var(--red)",fontSize:"12px",fontWeight:"600"}},"🗑️ 刪除此紀錄");
+del.addEventListener("click",()=>{if(!confirm("確定刪除？"))return;const ar=ldAll();const f=ar.filter(r=>!(r.date===rec.date&&r.ticker===rec.ticker&&r.mode===rec.mode));
+  if(!isBuy&&rec.linkedBuyDate){const bi=f.findIndex(r=>r.mode==="buy"&&r.date===rec.linkedBuyDate&&r.ticker===rec.linkedBuyTicker);if(bi>=0){f[bi].positionStatus="open";delete f[bi].linkedSellDate}}
+  svAll(f);ST.records=byM(mode);ST.page="history";render()});wrap.append(del);return wrap}
+
+ST.records=byM(mode);render();
+</script>
+</body></html>
